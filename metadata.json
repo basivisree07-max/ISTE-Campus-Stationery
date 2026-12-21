@@ -1,0 +1,6 @@
+{
+  "name": "Zapline",
+  "description": "Royal Violet on-chain trading hero and interactive execution dashboard preview for Zapline.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
