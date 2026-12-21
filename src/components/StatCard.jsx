@@ -1,3 +1,4 @@
+// Compact statistic summary card.
 export default function StatCard({ label, value, icon: Icon }) {
   return (
     <div className="stat-card">

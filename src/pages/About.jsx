@@ -36,6 +36,7 @@ export default function About() {
           <li>Queue data persists locally in browser LocalStorage.</li>
         </ul>
       </section>
+      <section className="card"><h2>Privacy and estimates</h2><p>Public queue and TV views show student names and identifiers in full. Wait estimates use service averages learned from completed tokens, with a small default estimate until enough samples exist. This demo stores data only in this browser and does not synchronize across devices.</p></section>
 
       <section className="card">
         <h2>Shop Details</h2>

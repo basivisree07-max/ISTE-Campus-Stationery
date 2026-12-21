@@ -1,98 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import QueueTable from '../components/QueueTable';
+import useQueue from '../hooks/useQueue';
 import { QUEUE_STATUSES } from '../data/sampleQueue';
-import { loadQueue, sortQueueFCFS } from '../services/queueStorage';
+import { estimateWaitMinutes, getQueueStats, sortQueue } from '../services/queueStorage';
 
 export default function QueueStatus() {
-  const [queue, setQueue] = useState(() => loadQueue());
-  const [filter, setFilter] = useState('Active');
-  const [searchQuery, setSearchQuery] = useState('');
-
-  useEffect(() => {
-    const syncFromStorage = () => setQueue(loadQueue());
-    window.addEventListener('queue-updated', syncFromStorage);
-    window.addEventListener('storage', syncFromStorage);
-    return () => {
-      window.removeEventListener('queue-updated', syncFromStorage);
-      window.removeEventListener('storage', syncFromStorage);
-    };
-  }, []);
-
-  const serving = queue.filter(
-    (item) => item.status === QUEUE_STATUSES.SERVING
-  );
-  const waiting = sortQueueFCFS(
-    queue.filter((item) => item.status === QUEUE_STATUSES.WAITING)
-  );
-  const completed = sortQueueFCFS(
-    queue.filter((item) => item.status === QUEUE_STATUSES.COMPLETED)
-  );
-
-  const filterCounts = {
-    Active: serving.length + waiting.length,
-    Waiting: waiting.length,
-    Completed: completed.length,
-    All: queue.length,
-  };
-
-  let filteredItems = [];
-  if (filter === 'Active') {
-    filteredItems = [...serving, ...waiting];
-  } else if (filter === 'Waiting') {
-    filteredItems = waiting;
-  } else if (filter === 'Completed') {
-    filteredItems = completed;
-  } else {
-    filteredItems = [...serving, ...waiting, ...completed];
-  }
-
-  const query = searchQuery.trim().toLowerCase();
-  if (query) {
-    filteredItems = filteredItems.filter(
-      (item) =>
-        item.tokenNumber.toLowerCase().includes(query) ||
-        item.department.toLowerCase().includes(query) ||
-        item.serviceType.toLowerCase().includes(query)
-    );
-  }
-
-  return (
-    <div>
-      <h1>Queue Status</h1>
-      <p className="page-subtitle">
-        Live queue ordered first-come, first-served. Completed tokens are separated from the active waiting queue.
-      </p>
-
-      <div className="filter-bar">
-        <div className="filter-tabs" role="tablist" aria-label="Queue filter">
-          {Object.keys(filterCounts).map((option) => (
-            <button
-              key={option}
-              type="button"
-              className={filter === option ? 'btn-primary' : ''}
-              onClick={() => setFilter(option)}
-            >
-              {option} ({filterCounts[option]})
-            </button>
-          ))}
-        </div>
-
-        <input
-          type="search"
-          className="search-input"
-          placeholder="Search token #, department, or service..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          aria-label="Search queue"
-        />
-      </div>
-
-      <QueueTable
-        items={filteredItems}
-        showActions={false}
-        maskStudentInfo={true}
-        emptyMessage={`No ${filter.toLowerCase()} tokens match your view.`}
-      />
-    </div>
-  );
+  const [queue] = useQueue(); const [query, setQuery] = useState(''); const [status, setStatus] = useState('Active');
+  const stats = getQueueStats(queue); const serving = queue.find((item) => item.status === QUEUE_STATUSES.SERVING);
+  const items = useMemo(() => sortQueue(queue).filter((item) => status === 'All' || (status === 'Active' ? item.status !== QUEUE_STATUSES.COMPLETED : item.status === status)).filter((item) => `${item.tokenNumber} ${item.studentName} ${item.studentId} ${item.serviceType}`.toLowerCase().includes(query.toLowerCase())), [queue, query, status]);
+  const waiting = sortQueue(queue).filter((item) => item.status === QUEUE_STATUSES.WAITING);
+  return <section><div className="page-heading"><div><p className="eyebrow">Live overview</p><h1>Queue Status</h1><p>Currently serving <strong>{serving?.tokenNumber || 'No token'}</strong> · {stats.waiting} waiting</p></div><Link className="button-link" to="/display">Open TV display</Link></div>
+    <div className="filter-bar"><label>Search<input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Token, student ID, service" /></label><label>Show<select value={status} onChange={(e) => setStatus(e.target.value)}><option>Active</option><option>All</option>{Object.values(QUEUE_STATUSES).map((value) => <option key={value}>{value}</option>)}</select></label></div>
+    <QueueTable items={items} privacy /><p className="muted">Estimated wait for the next token: {waiting[0] ? `${estimateWaitMinutes(queue, waiting[0])} min` : '—'}. Student names and IDs are shown in full on this public view.</p>
+  </section>;
 }

@@ -1,6 +1,6 @@
 # Campus Stationery Queue Management System
 
-> **RepoRevive Starter Repository** — An intentionally incomplete React + Vite starter application for managing student queues at a campus stationery and print shop.
+React + Vite queue manager for a campus stationery and print shop. Queue data persists in browser LocalStorage; no backend is required.
 
 ---
 
@@ -109,7 +109,9 @@ stationary-q-management/
     │   ├── MyToken.jsx         # Active student token detail view
     │   └── QueueStatus.jsx     # Full queue status table
     ├── services/
-    │   └── queueStorage.js     # LocalStorage helper stubs (incomplete; contains TODOs)
+    │   └── queueStorage.js     # Persistence, ordering, queue status, estimates and analytics helpers
+    ├── hooks/
+    │   └── useQueue.js         # LocalStorage and cross-tab queue subscription
     ├── App.jsx                 # Route configuration and page layout
     ├── index.css               # Minimal starter stylesheet
     └── main.jsx                # React root entry point
@@ -122,9 +124,9 @@ stationary-q-management/
 The starter application follows a straightforward client-side React architecture separated into four layers:
 
 - **Routing & Shell (`src/App.jsx`, `src/main.jsx`)**: Uses `BrowserRouter` from `react-router-dom` to map routes (`/`, `/generate`, `/my-token`, `/queue`, `/admin`, `/about`) to page components inside a shared layout with `Navbar`.
-- **Pages (`src/pages/`)**: Represent each user-facing screen. Currently, pages read directly from stubbed storage functions and render static or placeholder states.
+- **Pages (`src/pages/`)**: Represent each user-facing screen and subscribe to queue state.
 - **Reusable Components (`src/components/`)**: Encapsulate UI building blocks (`Navbar`, `TokenForm`, `TokenCard`, `QueueTable`, `StatCard`) so team members can work on pages and components independently.
-- **Data & Persistence (`src/data/`, `src/services/`)**: `sampleQueue.js` supplies initial sample tokens, service categories, and status constants. `queueStorage.js` defines the persistence interface for `LocalStorage`, intentionally left as stub functions with `TODO` comments for participants to implement.
+- **Data & Persistence (`src/data/`, `src/services/`, `src/hooks/`)**: `sampleQueue.js` supplies sample tokens, service categories, and status constants. `queueStorage.js` implements safe persistence and pure queue helpers; `useQueue.js` handles same-origin tab updates.
 
 ---
 
@@ -132,29 +134,29 @@ The starter application follows a straightforward client-side React architecture
 
 | Route | Page File | Purpose |
 | --- | --- | --- |
-| `/` | `src/pages/Dashboard.jsx` | **Student Dashboard**: Displays shop name/hours, quick navigation actions, queue summary cards from sample data, and a preview table of the queue. |
-| `/generate` | `src/pages/GenerateToken.jsx` | **Generate Token**: Renders `TokenForm` for students to enter their details and choose a service category. Currently uses a placeholder submit handler. |
-| `/my-token` | `src/pages/MyToken.jsx` | **My Token**: Displays a student's token number, student details, requested service, token status, and request date via `TokenCard`. Currently shows a hardcoded sample token. |
-| `/queue` | `src/pages/QueueStatus.jsx` | **Queue Status**: Displays the queue table with token numbers, student details, service types, and statuses (`Waiting`, `Currently Serving`, `Completed`). |
-| `/admin` | `src/pages/AdminDashboard.jsx` | **Admin Dashboard**: Displays summary cards (total, waiting, currently serving, completed) and action buttons/table controls. Stats and handlers are currently placeholders. |
-| `/about` | `src/pages/About.jsx` | **About**: Explains the problem statement, lists available stationery services, documents queue business rules, and displays shop hours/location. |
+| `/` | `src/pages/Dashboard.jsx` | **Student Dashboard**: Live queue counts, estimate and active queue preview. |
+| `/generate` | `src/pages/GenerateToken.jsx` | **Generate Token**: Validates and persists student requests. |
+| `/my-token` | `src/pages/MyToken.jsx` | **My Token**: Shows active token, position, estimate, and turn alert. |
+| `/queue` | `src/pages/QueueStatus.jsx` | **Queue Status**: Searchable, masked live queue display. |
+| `/admin` | `src/pages/AdminDashboard.jsx` | **Admin Dashboard**: Live counts, actions, filters, export, chart and analytics. |
+| `/about` | `src/pages/About.jsx` | **About**: Explains the problem statement, lists services and queue rules, and displays shop hours/location. |
+| `/display` | `src/pages/Display.jsx` | Privacy-masked TV display with the serving token and next five waiting tokens. |
 
 ---
 
-## 11. Initial Functionalities to Implement
+## 11. Implemented Functionalities
 
-The starter repository compiles and renders all routes, but the following core features are intentionally incomplete:
-
-1. **Token Generation**: Create a new queue entry object on form submission with an `id`, unique `tokenNumber`, `status: 'Waiting'`, and ISO `createdAt` timestamp.
-2. **Automatic Token Numbering**: Implement sequential token generation (e.g., `ST-010`, `ST-011`) based on existing queue items without duplicates.
-3. **Token Persistence (`LocalStorage`)**: Implement `loadQueue`, `saveQueue`, `loadActiveToken`, `saveActiveToken`, and `resetQueueStorage` in `src/services/queueStorage.js` so data persists across page reloads.
-4. **Form Validation**: Validate required fields (`studentName`, `studentId`, `department`, `yearOfStudy`, `serviceType`) and show clear inline validation errors.
-5. **Queue Ordering**: Maintain first-come, first-served ordering based on `createdAt` / token sequence.
-6. **Queue Status Management & Current Serving Updates**: Allow admins to move a token to `Currently Serving` or `Completed` and call the next waiting token while ensuring only one token is `Currently Serving` at any time.
-7. **Dashboard Statistics**: Compute total, waiting, currently serving, and completed counts dynamically from persisted queue state on both Student and Admin dashboards.
-8. **Admin Actions**: Wire working handlers for **Call Next Token**, **Mark Serving**, **Mark Completed**, and **Reset Sample Queue**.
-9. **Empty, Error & Edge States**: Handle cases where no active token exists on `MyToken`, when the queue is empty, or when `LocalStorage` contains malformed JSON.
-10. **UI & Responsive Styling**: Upgrade the intentionally minimal CSS into a clean, accessible, mobile-friendly layout with distinct status badges and clear spacing.
+- Queue data is seeded once, safely recovered from malformed storage, and persisted in LocalStorage. Token numbers increase from the highest existing number.
+- Required form values are trimmed and validated inline. Duplicate active requests for the same student ID are rejected.
+- FCFS ordering, one serving token, status transitions, dynamic stats, stale active-token handling, and empty states are implemented.
+- Student and public queue views update across tabs through the browser `storage` event and `BroadcastChannel`.
+- Wait estimates use completed service durations where available and service-specific defaults otherwise.
+- `/display` shows the serving token and next five with masked student details.
+- Admin search/filters, no-show requeue, one-step undo, CSV export, and service count chart are available.
+- Students can request a priority review; staff approval moves approved tokens ahead while preserving FCFS within each priority level. Turn-near alerts can be enabled for browser notifications and an in-page chime.
+- Admin analytics include average service duration and peak request hour, with daily summary CSV export.
+- Dark/light theme preference is stored locally; print styling supports token receipts.
+- Responsive navigation, status badges, focus styles, reduced-motion support, and print styling are included.
 
 ---
 
@@ -173,11 +175,15 @@ Every queue entry uses the following structure (defined in `src/data/sampleQueue
   serviceType: 'Stationery Purchase',         // Service category
   description: '2 ruled notebooks',           // Optional request notes
   status: 'Waiting',                          // 'Waiting' | 'Currently Serving' | 'Completed'
-  createdAt: '2026-03-10T09:26:00.000Z'       // ISO 8601 creation timestamp
+  createdAt: '2026-03-10T09:26:00.000Z',      // ISO 8601 creation timestamp
+  priorityRequested: false,                   // Optional student request for staff review
+  priorityApproved: false,                    // Optional staff-approved priority flag
+  startedAt: undefined,                       // Optional service start timestamp
+  completedAt: undefined                      // Optional completion timestamp
 }
 ```
 
-Core required fields: `id`, `tokenNumber`, `studentName`, `studentId`, `department`, `serviceType`, `status`, `createdAt` (plus optional `yearOfStudy` and `description` captured by the token form).
+Core required fields: `id`, `tokenNumber`, `studentName`, `studentId`, `department`, `yearOfStudy`, `serviceType`, `status`, `createdAt`. Optional fields include `description`, priority flags and service timestamps. Existing LocalStorage records without these additions remain valid.
 
 ### Service Categories
 
@@ -231,7 +237,7 @@ Core required fields: `id`, `tokenNumber`, `studentName`, `studentId`, `departme
 
 ## 16. Queue Business Rules
 
-Participants must enforce these core business rules:
+The application enforces these core business rules:
 
 1. **Unique Token Numbers**: Each successful token request receives a unique token number.
 2. **Initial Waiting Status**: New regular tokens are always added to the `Waiting` queue.
@@ -239,19 +245,29 @@ Participants must enforce these core business rules:
 4. **Single Active Serving Token**: Only one token can have the status `Currently Serving` at a time.
 5. **Completion Removal**: A `Completed` token is removed from the active waiting queue.
 6. **Local Persistence**: Queue data and the student's active token must persist locally in `LocalStorage`.
+7. Queue order is by request time, then token sequence. Each browser profile has its own LocalStorage; tab sync works only within the same origin/profile.
+8. Wait estimates are approximate and start with defaults until enough completed service durations have been recorded.
+9. Priority is opt-in and takes effect only after staff approval. Approved priority requests are served before regular requests; FCFS applies within each group.
 
 ---
 
 ## 17. Functional Acceptance Criteria
 
-- [ ] Submitting the Generate Token form validates required inputs and rejects empty/invalid fields.
-- [ ] Each valid submission creates a token with a unique sequential `tokenNumber` and `Waiting` status.
-- [ ] Queue items and the active student token persist across browser refreshes via `LocalStorage`.
-- [ ] `My Token` displays the newly created token with formatted date/time and current queue position, plus a clear empty state when no token exists.
-- [ ] `Queue Status` orders waiting tokens FCFS, distinguishes `Currently Serving`, and excludes `Completed` tokens from the active waiting queue.
-- [ ] `Admin Dashboard` accurately calculates Total, Waiting, Currently Serving, and Completed statistics.
-- [ ] Admin controls (**Call Next Token**, **Mark Serving**, **Mark Completed**, **Reset Sample Queue**) update queue state, enforce the single `Currently Serving` rule, and persist changes.
-- [ ] Application layout is clean, readable, and responsive on both desktop and mobile viewports.
+- [x] Generate Token validates required values and rejects whitespace-only input.
+- [x] Valid requests receive unique sequential numbers and Waiting status.
+- [x] Queue and active token persist across refreshes; tab changes sync live.
+- [x] My Token formats its request time, shows queue position and estimate, and provides empty/stale states.
+- [x] Queue Status uses FCFS order, highlights serving, and hides completed tokens by default.
+- [x] Dashboard and Admin counts derive from saved queue state.
+- [x] Admin actions enforce a single serving token and persist changes.
+- [x] Layout adapts to desktop and mobile widths.
+- [x] Public display masks names and IDs; admin CSV export and service chart are available.
+
+## Demo features, testing and limitations
+
+Run `npm test` for pure queue helper tests. Manual demo: submit an empty form; submit a valid request and reload; open the app in two tabs and change a token from Admin; verify My Token and Queue Status update; call next and verify there is one serving token; try search/filter, no-show/undo, CSV export and `/display`; use a narrow viewport to check the navigation menu.
+
+The app has no backend, authentication, or cross-device sync. LocalStorage is browser-profile specific. Wait values are estimates based on sparse samples and defaults. The admin PIN gate and QR-style token visual are not implemented. Browser notifications require the student to enable them and allow the browser permission prompt.
 
 ---
 
@@ -278,7 +294,7 @@ The repository is structured so team members can divide work cleanly with minima
 ### Branch & Pull Request Workflow
 
 1. Create a feature branch from `main` (e.g., `feature/token-generation`, `feature/admin-controls`).
-2. Search for `TODO:` comments in your assigned files to locate starter placeholders.
+2. Review the relevant route and pure helpers before making a focused change.
 3. Keep commits small and descriptive.
 4. Run `npm run build` before opening a Pull Request to verify there are no compilation errors.
 5. Request a teammate review before merging into `main`.

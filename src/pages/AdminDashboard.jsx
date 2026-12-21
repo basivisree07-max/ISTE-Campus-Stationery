@@ -1,202 +1,29 @@
-import { useEffect, useState } from 'react';
-import { CheckCircle, ListOrdered, Ticket, Users } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { CheckCircle, ListOrdered, Ticket, Users, Download, Undo2 } from 'lucide-react';
 import StatCard from '../components/StatCard';
 import QueueTable from '../components/QueueTable';
+import useQueue from '../hooks/useQueue';
 import { QUEUE_STATUSES } from '../data/sampleQueue';
-import {
-  loadAvgServiceMinutes,
-  loadQueue,
-  resetQueueStorage,
-  saveAvgServiceMinutes,
-  saveQueue,
-  sortQueueFCFS,
-} from '../services/queueStorage';
+import { callNextToken, getQueueInsights, getQueueStats, resetQueueStorage, sortQueue, updateTokenStatus } from '../services/queueStorage';
 
+const csvCell = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`;
 export default function AdminDashboard() {
-  const [queue, setQueue] = useState(() => loadQueue());
-  const [avgMinutes, setAvgMinutes] = useState(() => loadAvgServiceMinutes());
-  const [adminNotice, setAdminNotice] = useState('');
-
-  useEffect(() => {
-    const syncFromStorage = () => {
-      setQueue(loadQueue());
-      setAvgMinutes(loadAvgServiceMinutes());
-    };
-    window.addEventListener('queue-updated', syncFromStorage);
-    window.addEventListener('storage', syncFromStorage);
-    return () => {
-      window.removeEventListener('queue-updated', syncFromStorage);
-      window.removeEventListener('storage', syncFromStorage);
-    };
-  }, []);
-
-  const servingToken = queue.find(
-    (item) => item.status === QUEUE_STATUSES.SERVING
-  );
-  const waitingList = sortQueueFCFS(
-    queue.filter((item) => item.status === QUEUE_STATUSES.WAITING)
-  );
-  const completedList = sortQueueFCFS(
-    queue.filter((item) => item.status === QUEUE_STATUSES.COMPLETED)
-  );
-
-  const totalTokens = queue.length;
-  const waitingTokens = waitingList.length;
-  const currentlyServingToken = servingToken ? servingToken.tokenNumber : 'None';
-  const completedTokens = completedList.length;
-
-  const updateAndPersist = (nextQueue, message) => {
-    setQueue(nextQueue);
-    saveQueue(nextQueue);
-    setAdminNotice(message);
-  };
-
-  const handleCallNext = () => {
-    const nextWaiting = waitingList[0];
-
-    if (!nextWaiting && !servingToken) {
-      setAdminNotice('No waiting or serving tokens left in the queue.');
-      return;
-    }
-
-    const updatedQueue = queue.map((item) => {
-      if (item.status === QUEUE_STATUSES.SERVING) {
-        return { ...item, status: QUEUE_STATUSES.COMPLETED };
-      }
-      if (nextWaiting && item.id === nextWaiting.id) {
-        return { ...item, status: QUEUE_STATUSES.SERVING };
-      }
-      return item;
-    });
-
-    if (nextWaiting) {
-      updateAndPersist(
-        updatedQueue,
-        `Now serving ${nextWaiting.tokenNumber} (${nextWaiting.studentName}).`
-      );
-    } else {
-      updateAndPersist(
-        updatedQueue,
-        `Marked ${servingToken.tokenNumber} as Completed. No more waiting tokens.`
-      );
-    }
-  };
-
-  const handleServeToken = (tokenId) => {
-    const target = queue.find((item) => item.id === tokenId);
-    if (!target || target.status === QUEUE_STATUSES.COMPLETED) return;
-
-    // Enforce single Currently Serving rule: complete any previously serving token.
-    const updatedQueue = queue.map((item) => {
-      if (item.id === tokenId) {
-        return { ...item, status: QUEUE_STATUSES.SERVING };
-      }
-      if (item.status === QUEUE_STATUSES.SERVING) {
-        return { ...item, status: QUEUE_STATUSES.COMPLETED };
-      }
-      return item;
-    });
-
-    updateAndPersist(
-      updatedQueue,
-      `Updated ${target.tokenNumber} to Currently Serving.`
-    );
-  };
-
-  const handleCompleteToken = (tokenId) => {
-    const target = queue.find((item) => item.id === tokenId);
-    if (!target || target.status === QUEUE_STATUSES.COMPLETED) return;
-
-    const updatedQueue = queue.map((item) =>
-      item.id === tokenId
-        ? { ...item, status: QUEUE_STATUSES.COMPLETED }
-        : item
-    );
-
-    updateAndPersist(
-      updatedQueue,
-      `Marked ${target.tokenNumber} as Completed.`
-    );
-  };
-
-  const handleResetQueue = () => {
-    const freshQueue = resetQueueStorage();
-    setQueue(freshQueue);
-    setAdminNotice('Queue has been reset to the initial sample entries.');
-  };
-
-  const orderedQueue = [
-    ...(servingToken ? [servingToken] : []),
-    ...waitingList,
-    ...completedList,
-  ];
-
-  return (
-    <div>
-      <h1>Admin Dashboard</h1>
-      <p className="page-subtitle">
-        Manage stationery shop tokens and queue progression.
-      </p>
-
-      {adminNotice && <div className="notice notice-info">{adminNotice}</div>}
-
-      <div className="stats-row">
-        <StatCard label="Total Tokens" value={totalTokens} icon={ListOrdered} />
-        <StatCard label="Waiting Tokens" value={waitingTokens} icon={Users} />
-        <StatCard
-          label="Currently Serving"
-          value={currentlyServingToken}
-          icon={Ticket}
-        />
-        <StatCard
-          label="Completed Tokens"
-          value={completedTokens}
-          icon={CheckCircle}
-        />
-      </div>
-
-      <div className="actions-bar admin-controls-row">
-        <button
-          type="button"
-          className="btn-primary"
-          onClick={handleCallNext}
-          disabled={waitingList.length === 0 && !servingToken}
-        >
-          Call Next Token
-        </button>
-        <button type="button" onClick={handleResetQueue}>
-          Reset Sample Queue
-        </button>
-
-        <label className="duration-config" htmlFor="avgServiceMinutes">
-          <span>Avg Service Duration (mins):</span>
-          <input
-            id="avgServiceMinutes"
-            type="number"
-            min="1"
-            max="120"
-            value={avgMinutes}
-            onChange={(e) => {
-              const saved = saveAvgServiceMinutes(e.target.value);
-              setAvgMinutes(saved);
-              setAdminNotice(
-                `Average service duration updated to ${saved} ${saved === 1 ? 'min' : 'mins'} per token.`
-              );
-            }}
-          />
-        </label>
-      </div>
-
-      <section>
-        <h2>Queue Management Table</h2>
-        <QueueTable
-          items={orderedQueue}
-          showActions={true}
-          maskStudentInfo={false}
-          onServeToken={handleServeToken}
-          onCompleteToken={handleCompleteToken}
-        />
-      </section>
-    </div>
-  );
+  const [queue, persist] = useQueue(); const [notice, setNotice] = useState(''); const [previous, setPrevious] = useState(null); const [search, setSearch] = useState(''); const [status, setStatus] = useState('All'); const [service, setService] = useState('All');
+  const stats = getQueueStats(queue);
+  const insights = getQueueInsights(queue);
+  const mutate = (next, message) => { setPrevious(queue); persist(next); setNotice(message); };
+  const serving = queue.find((item) => item.status === QUEUE_STATUSES.SERVING);
+  const filtered = useMemo(() => sortQueue(queue).filter((item) => status === 'All' || item.status === status).filter((item) => service === 'All' || item.serviceType === service).filter((item) => `${item.tokenNumber} ${item.studentName} ${item.studentId}`.toLowerCase().includes(search.toLowerCase())), [queue, status, service, search]);
+  const exportCsv = () => { const data = [['Token', 'Student', 'Student ID', 'Department', 'Service', 'Status', 'Created At'], ...sortQueue(queue).map((item) => [item.tokenNumber, item.studentName, item.studentId, item.department, item.serviceType, item.status, item.createdAt])].map((row) => row.map(csvCell).join(',')).join('\n'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type: 'text/csv' })); a.download = `queue-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); URL.revokeObjectURL(a.href); };
+  const exportDailyReport = () => { const today = new Date().toLocaleDateString(); const todayQueue = queue.filter((item) => new Date(item.createdAt).toLocaleDateString() === today); const rows = [['Date', 'Total', 'Waiting', 'Serving', 'Completed'], [today, todayQueue.length, todayQueue.filter((x) => x.status === QUEUE_STATUSES.WAITING).length, todayQueue.filter((x) => x.status === QUEUE_STATUSES.SERVING).length, todayQueue.filter((x) => x.status === QUEUE_STATUSES.COMPLETED).length]]; const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob([rows.map((row) => row.map(csvCell).join(',')).join('\n')], { type: 'text/csv' })); link.download = `daily-report-${new Date().toISOString().slice(0, 10)}.csv`; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000); };
+  const serviceCounts = Object.entries(queue.reduce((map, item) => ({ ...map, [item.serviceType]: (map[item.serviceType] || 0) + 1 }), {}));
+  const undo = () => { if (previous) { persist(previous); setPrevious(null); setNotice('Last queue action undone.'); } };
+  return <section><p className="eyebrow">Staff workspace</p><h1>Admin Dashboard</h1><p>Manage requests and keep the queue moving.</p>{notice && <div className="notice" role="status">{notice}</div>}
+    <div className="stats-row"><StatCard label="Total Tokens" value={stats.total} icon={ListOrdered} /><StatCard label="Waiting Tokens" value={stats.waiting} icon={Users} /><StatCard label="Currently Serving" value={serving?.tokenNumber || 'None'} icon={Ticket} /><StatCard label="Completed Tokens" value={stats.completed} icon={CheckCircle} /></div>
+    <div className="actions-bar"><button type="button" onClick={() => mutate(callNextToken(queue), serving ? 'Completed current token and called next.' : 'Called next waiting token.')}>Call Next Token</button><button type="button" className="button-secondary" onClick={() => { mutate(resetQueueStorage(), 'Sample queue restored.'); }}>Reset Sample Queue</button><button type="button" className="button-secondary" onClick={undo} disabled={!previous}><Undo2 size={16} /> Undo</button><button type="button" className="button-secondary" onClick={exportCsv}><Download size={16} /> Export CSV</button><button type="button" className="button-secondary" onClick={exportDailyReport}>Daily report</button></div>
+    <div className="filter-bar"><label>Search<input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name, token, student ID" /></label><label>Status<select value={status} onChange={(e) => setStatus(e.target.value)}><option>All</option>{Object.values(QUEUE_STATUSES).map((v) => <option key={v}>{v}</option>)}</select></label><label>Service<select value={service} onChange={(e) => setService(e.target.value)}><option>All</option>{[...new Set(queue.map((item) => item.serviceType))].map((v) => <option key={v}>{v}</option>)}</select></label></div>
+    <QueueTable items={filtered} showActions onApprovePriority={(id) => mutate(queue.map((item) => item.id === id ? { ...item, priorityApproved: true } : item), 'Priority request approved.')} onServeToken={(id) => mutate(updateTokenStatus(queue, id, QUEUE_STATUSES.SERVING), 'Token marked as serving.')} onCompleteToken={(id) => mutate(updateTokenStatus(queue, id, QUEUE_STATUSES.COMPLETED), 'Token completed.')} onSkipToken={(id) => mutate(queue.map((item) => item.id === id ? { ...item, status: QUEUE_STATUSES.WAITING, createdAt: new Date().toISOString(), startedAt: undefined } : item), 'Token moved to the back of the waiting queue.')} />
+    <div className="stats-row"><StatCard label="Average wait time" value={insights.averageWaitMinutes === null ? 'Collecting data' : `${insights.averageWaitMinutes} min`} /><StatCard label="Average service time" value={insights.averageServiceMinutes === null ? 'Collecting data' : `${insights.averageServiceMinutes} min`} /><StatCard label="Peak request hour" value={insights.peakHour} /></div>
+    <section className="card"><h2>Requests by service</h2>{serviceCounts.length ? serviceCounts.map(([name, count]) => <div className="chart-row" key={name}><span>{name}</span><div className="bar-track"><div className="bar-fill" style={{ width: `${Math.max(5, count / Math.max(1, stats.total) * 100)}%` }} /></div><strong>{count}</strong></div>) : <p>No service data yet.</p>}</section>
+  </section>;
 }
