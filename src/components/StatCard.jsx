@@ -1,5 +1,3 @@
-// Basic statistic summary card.
-// TODO: Improve card styling, spacing, and visual hierarchy.
 export default function StatCard({ label, value, icon: Icon }) {
   return (
     <div className="stat-card">

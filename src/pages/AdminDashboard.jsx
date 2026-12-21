@@ -1,56 +1,144 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CheckCircle, ListOrdered, Ticket, Users } from 'lucide-react';
 import StatCard from '../components/StatCard';
 import QueueTable from '../components/QueueTable';
-import { loadQueue, resetQueueStorage } from '../services/queueStorage';
+import { QUEUE_STATUSES } from '../data/sampleQueue';
+import {
+  loadAvgServiceMinutes,
+  loadQueue,
+  resetQueueStorage,
+  saveAvgServiceMinutes,
+  saveQueue,
+  sortQueueFCFS,
+} from '../services/queueStorage';
 
-// Admin Dashboard Page
-// TODO: Compute statistics dynamically, implement real status transitions,
-// enforce single Currently Serving token rule, and persist updates to LocalStorage.
 export default function AdminDashboard() {
-  const [queue] = useState(() => loadQueue());
+  const [queue, setQueue] = useState(() => loadQueue());
+  const [avgMinutes, setAvgMinutes] = useState(() => loadAvgServiceMinutes());
   const [adminNotice, setAdminNotice] = useState('');
 
-  // Placeholder stats (intentionally static/incomplete for starter project).
-  // TODO: Replace placeholder statistics with dynamic calculations from queue state.
+  useEffect(() => {
+    const syncFromStorage = () => {
+      setQueue(loadQueue());
+      setAvgMinutes(loadAvgServiceMinutes());
+    };
+    window.addEventListener('queue-updated', syncFromStorage);
+    window.addEventListener('storage', syncFromStorage);
+    return () => {
+      window.removeEventListener('queue-updated', syncFromStorage);
+      window.removeEventListener('storage', syncFromStorage);
+    };
+  }, []);
+
+  const servingToken = queue.find(
+    (item) => item.status === QUEUE_STATUSES.SERVING
+  );
+  const waitingList = sortQueueFCFS(
+    queue.filter((item) => item.status === QUEUE_STATUSES.WAITING)
+  );
+  const completedList = sortQueueFCFS(
+    queue.filter((item) => item.status === QUEUE_STATUSES.COMPLETED)
+  );
+
   const totalTokens = queue.length;
-  const waitingTokens = '--';
-  const currentlyServingToken = '--';
-  const completedTokens = '--';
+  const waitingTokens = waitingList.length;
+  const currentlyServingToken = servingToken ? servingToken.tokenNumber : 'None';
+  const completedTokens = completedList.length;
+
+  const updateAndPersist = (nextQueue, message) => {
+    setQueue(nextQueue);
+    saveQueue(nextQueue);
+    setAdminNotice(message);
+  };
 
   const handleCallNext = () => {
-    // TODO: Complete current serving token (if any) and move oldest Waiting token to Currently Serving.
-    console.log('TODO: Implement Call Next Token action');
-    setAdminNotice('TODO: "Call Next Token" action is not implemented yet.');
+    const nextWaiting = waitingList[0];
+
+    if (!nextWaiting && !servingToken) {
+      setAdminNotice('No waiting or serving tokens left in the queue.');
+      return;
+    }
+
+    const updatedQueue = queue.map((item) => {
+      if (item.status === QUEUE_STATUSES.SERVING) {
+        return { ...item, status: QUEUE_STATUSES.COMPLETED };
+      }
+      if (nextWaiting && item.id === nextWaiting.id) {
+        return { ...item, status: QUEUE_STATUSES.SERVING };
+      }
+      return item;
+    });
+
+    if (nextWaiting) {
+      updateAndPersist(
+        updatedQueue,
+        `Now serving ${nextWaiting.tokenNumber} (${nextWaiting.studentName}).`
+      );
+    } else {
+      updateAndPersist(
+        updatedQueue,
+        `Marked ${servingToken.tokenNumber} as Completed. No more waiting tokens.`
+      );
+    }
   };
 
   const handleServeToken = (tokenId) => {
-    // TODO: Ensure only one token is Currently Serving at a time and save to LocalStorage.
-    console.log('TODO: Mark token as Currently Serving:', tokenId);
-    setAdminNotice(
-      `TODO: Update token (${tokenId}) to Currently Serving and persist to LocalStorage.`
+    const target = queue.find((item) => item.id === tokenId);
+    if (!target || target.status === QUEUE_STATUSES.COMPLETED) return;
+
+    // Enforce single Currently Serving rule: complete any previously serving token.
+    const updatedQueue = queue.map((item) => {
+      if (item.id === tokenId) {
+        return { ...item, status: QUEUE_STATUSES.SERVING };
+      }
+      if (item.status === QUEUE_STATUSES.SERVING) {
+        return { ...item, status: QUEUE_STATUSES.COMPLETED };
+      }
+      return item;
+    });
+
+    updateAndPersist(
+      updatedQueue,
+      `Updated ${target.tokenNumber} to Currently Serving.`
     );
   };
 
   const handleCompleteToken = (tokenId) => {
-    // TODO: Mark token as Completed, remove from active waiting queue, and save to LocalStorage.
-    console.log('TODO: Mark token as Completed:', tokenId);
-    setAdminNotice(
-      `TODO: Update token (${tokenId}) to Completed and persist to LocalStorage.`
+    const target = queue.find((item) => item.id === tokenId);
+    if (!target || target.status === QUEUE_STATUSES.COMPLETED) return;
+
+    const updatedQueue = queue.map((item) =>
+      item.id === tokenId
+        ? { ...item, status: QUEUE_STATUSES.COMPLETED }
+        : item
+    );
+
+    updateAndPersist(
+      updatedQueue,
+      `Marked ${target.tokenNumber} as Completed.`
     );
   };
 
   const handleResetQueue = () => {
-    resetQueueStorage();
-    setAdminNotice('TODO: Implement queue reset in LocalStorage.');
+    const freshQueue = resetQueueStorage();
+    setQueue(freshQueue);
+    setAdminNotice('Queue has been reset to the initial sample entries.');
   };
+
+  const orderedQueue = [
+    ...(servingToken ? [servingToken] : []),
+    ...waitingList,
+    ...completedList,
+  ];
 
   return (
     <div>
       <h1>Admin Dashboard</h1>
-      <p>Manage stationery shop tokens and queue progression.</p>
+      <p className="page-subtitle">
+        Manage stationery shop tokens and queue progression.
+      </p>
 
-      {adminNotice && <div className="notice">{adminNotice}</div>}
+      {adminNotice && <div className="notice notice-info">{adminNotice}</div>}
 
       <div className="stats-row">
         <StatCard label="Total Tokens" value={totalTokens} icon={ListOrdered} />
@@ -67,20 +155,44 @@ export default function AdminDashboard() {
         />
       </div>
 
-      <div className="actions-bar">
-        <button type="button" onClick={handleCallNext}>
+      <div className="actions-bar admin-controls-row">
+        <button
+          type="button"
+          className="btn-primary"
+          onClick={handleCallNext}
+          disabled={waitingList.length === 0 && !servingToken}
+        >
           Call Next Token
         </button>
         <button type="button" onClick={handleResetQueue}>
           Reset Sample Queue
         </button>
+
+        <label className="duration-config" htmlFor="avgServiceMinutes">
+          <span>Avg Service Duration (mins):</span>
+          <input
+            id="avgServiceMinutes"
+            type="number"
+            min="1"
+            max="120"
+            value={avgMinutes}
+            onChange={(e) => {
+              const saved = saveAvgServiceMinutes(e.target.value);
+              setAvgMinutes(saved);
+              setAdminNotice(
+                `Average service duration updated to ${saved} ${saved === 1 ? 'min' : 'mins'} per token.`
+              );
+            }}
+          />
+        </label>
       </div>
 
       <section>
         <h2>Queue Management Table</h2>
         <QueueTable
-          items={queue}
+          items={orderedQueue}
           showActions={true}
+          maskStudentInfo={false}
           onServeToken={handleServeToken}
           onCompleteToken={handleCompleteToken}
         />

@@ -1,5 +1,6 @@
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import Navbar from './components/Navbar';
+import NowServingBanner from './components/NowServingBanner';
 import Dashboard from './pages/Dashboard';
 import GenerateToken from './pages/GenerateToken';
 import MyToken from './pages/MyToken';
@@ -12,6 +13,7 @@ export default function App() {
     <BrowserRouter>
       <Navbar />
       <main className="app-container">
+        <NowServingBanner />
         <Routes>
           <Route path="/" element={<Dashboard />} />
           <Route path="/generate" element={<GenerateToken />} />
@@ -19,6 +21,7 @@ export default function App() {
           <Route path="/queue" element={<QueueStatus />} />
           <Route path="/admin" element={<AdminDashboard />} />
           <Route path="/about" element={<About />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
     </BrowserRouter>

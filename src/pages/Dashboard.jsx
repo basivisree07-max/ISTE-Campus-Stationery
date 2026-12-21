@@ -1,32 +1,56 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Clock, ListOrdered, Ticket, Users } from 'lucide-react';
 import StatCard from '../components/StatCard';
 import QueueTable from '../components/QueueTable';
 import { QUEUE_STATUSES, SHOP_INFO } from '../data/sampleQueue';
-import { loadQueue } from '../services/queueStorage';
+import {
+  estimateWaitMinutes,
+  formatWaitTime,
+  loadAvgServiceMinutes,
+  loadQueue,
+  sortQueueFCFS,
+} from '../services/queueStorage';
 
-// Student Dashboard (Home)
-// TODO: Connect dashboard summary values to live LocalStorage queue state instead of static sample reads.
 export default function Dashboard() {
-  const queue = loadQueue();
+  const [queue, setQueue] = useState(() => loadQueue());
+  const [avgMinutes, setAvgMinutes] = useState(() => loadAvgServiceMinutes());
 
-  // TODO: Compute dynamic queue statistics and update when queue changes.
+  useEffect(() => {
+    const syncFromStorage = () => {
+      setQueue(loadQueue());
+      setAvgMinutes(loadAvgServiceMinutes());
+    };
+    window.addEventListener('queue-updated', syncFromStorage);
+    window.addEventListener('storage', syncFromStorage);
+    return () => {
+      window.removeEventListener('queue-updated', syncFromStorage);
+      window.removeEventListener('storage', syncFromStorage);
+    };
+  }, []);
+
   const currentlyServing = queue.find(
     (item) => item.status === QUEUE_STATUSES.SERVING
   );
-  const waitingItems = queue.filter(
-    (item) => item.status === QUEUE_STATUSES.WAITING
+  const waitingItems = sortQueueFCFS(
+    queue.filter((item) => item.status === QUEUE_STATUSES.WAITING)
   );
+  const estimatedWaitMins = estimateWaitMinutes(waitingItems.length, avgMinutes);
+
+  const activePreview = [
+    ...(currentlyServing ? [currentlyServing] : []),
+    ...waitingItems,
+  ].slice(0, 5);
 
   return (
     <div>
       <h1>{SHOP_INFO.name}</h1>
-      <p>
+      <p className="page-subtitle">
         {SHOP_INFO.location} | {SHOP_INFO.hours}
       </p>
 
       <div className="actions-bar">
-        <Link className="button-link" to="/generate">
+        <Link className="button-link btn-primary" to="/generate">
           Generate Token
         </Link>
         <Link className="button-link" to="/my-token">
@@ -49,20 +73,28 @@ export default function Dashboard() {
           icon={Users}
         />
         <StatCard
-          label="Total Sample Tokens"
+          label="Total Tokens"
           value={queue.length}
           icon={ListOrdered}
         />
-        <StatCard label="Estimated Wait" value="-- mins" icon={Clock} />
+        <StatCard
+          label="Estimated Wait"
+          value={formatWaitTime(estimatedWaitMins)}
+          icon={Clock}
+        />
       </div>
 
       <section className="card">
-        <h2>Basic Queue Status</h2>
-        <p>
-          Showing initial sample entries. TODO: Implement live queue ordering
-          and automatic refresh from LocalStorage.
+        <h2>Active Queue Preview</h2>
+        <p className="page-subtitle">
+          Showing the currently serving token and next waiting tokens in first-come, first-served order.
         </p>
-        <QueueTable items={queue.slice(0, 5)} showActions={false} />
+        <QueueTable
+          items={activePreview}
+          showActions={false}
+          maskStudentInfo={true}
+          emptyMessage="No active tokens in the queue right now."
+        />
       </section>
     </div>
   );

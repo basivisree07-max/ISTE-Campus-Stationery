@@ -1,5 +1,7 @@
 // Sample constants and initial queue entries for the starter project.
 
+export const DEFAULT_AVG_SERVICE_MINUTES = 3;
+
 export const SHOP_INFO = {
   name: 'Campus Central Stationery & Print Shop',
   location: 'Ground Floor, Student Activity Center',
