@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Ticket } from 'lucide-react';
 import { QUEUE_STATUSES } from '../data/sampleQueue';
-import { loadQueue, QUEUE_UPDATED_EVENT } from '../services/queueStorage';
+import { loadQueue } from '../services/queueStorage';
 
 export default function NowServingBanner() {
   const [servingToken, setServingToken] = useState(() => {
@@ -17,10 +17,10 @@ export default function NowServingBanner() {
       );
     };
 
-    window.addEventListener(QUEUE_UPDATED_EVENT, refreshServing);
+    window.addEventListener('queue-updated', refreshServing);
     window.addEventListener('storage', refreshServing);
     return () => {
-      window.removeEventListener(QUEUE_UPDATED_EVENT, refreshServing);
+      window.removeEventListener('queue-updated', refreshServing);
       window.removeEventListener('storage', refreshServing);
     };
   }, []);

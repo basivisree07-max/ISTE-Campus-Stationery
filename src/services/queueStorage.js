@@ -1,139 +1,191 @@
-import { QUEUE_STATUSES, sampleQueue } from '../data/sampleQueue';
+import {
+  DEFAULT_AVG_SERVICE_MINUTES,
+  QUEUE_STATUSES,
+  sampleQueue,
+} from '../data/sampleQueue';
 
 export const QUEUE_STORAGE_KEY = 'stationery_queue_items';
 export const ACTIVE_TOKEN_STORAGE_KEY = 'stationery_active_token_id';
-export const QUEUE_UPDATED_EVENT = 'stationery-queue-updated';
+export const AVG_SERVICE_MINUTES_KEY = 'stationery_avg_service_minutes';
 
-const cloneSamples = () => sampleQueue.map((token) => ({ ...token }));
-const storage = () => (typeof window === 'undefined' ? null : window.localStorage);
-
-export function sortQueue(queue = []) {
-  const sequence = (token) => Number(String(token.tokenNumber || '').match(/\d+/)?.[0] || 0);
-  return [...queue].sort((a, b) => {
-    const aTime = Date.parse(a.createdAt) || 0;
-    const bTime = Date.parse(b.createdAt) || 0;
-    return Number(Boolean(b.priorityApproved)) - Number(Boolean(a.priorityApproved)) || aTime - bTime || sequence(a) - sequence(b);
-  });
-}
-
-export function getQueueStats(queue = []) {
-  return {
-    total: queue.length,
-    waiting: queue.filter((item) => item.status === QUEUE_STATUSES.WAITING).length,
-    serving: queue.filter((item) => item.status === QUEUE_STATUSES.SERVING).length,
-    completed: queue.filter((item) => item.status === QUEUE_STATUSES.COMPLETED).length,
-  };
-}
-
-export function getQueueInsights(queue = []) {
-  const duration = queue.map((item) => (Date.parse(item.completedAt) - Date.parse(item.startedAt)) / 60000).filter((value) => Number.isFinite(value) && value > 0 && value < 180);
-  const waits = queue.map((item) => (Date.parse(item.startedAt) - Date.parse(item.createdAt)) / 60000).filter((value) => Number.isFinite(value) && value >= 0 && value < 1440);
-  const hours = queue.reduce((result, item) => { const date = new Date(item.createdAt); if (!Number.isNaN(date.valueOf())) { const hour = date.getHours(); result[hour] = (result[hour] || 0) + 1; } return result; }, {});
-  const peak = Object.entries(hours).sort((a, b) => b[1] - a[1])[0];
-  return { averageWaitMinutes: waits.length ? Math.round(waits.reduce((sum, value) => sum + value, 0) / waits.length) : null, averageServiceMinutes: duration.length ? Math.round(duration.reduce((sum, value) => sum + value, 0) / duration.length) : null, peakHour: peak ? `${String(peak[0]).padStart(2, '0')}:00` : '—' };
-}
-
+/**
+ * Safely read and parse queue items from LocalStorage.
+ * Seeds LocalStorage with sampleQueue on first load or when stored data is invalid.
+ */
 export function loadQueue() {
-  const store = storage();
-  if (!store) return cloneSamples();
   try {
-    const raw = store.getItem(QUEUE_STORAGE_KEY);
-    if (raw === null) {
-      const seeded = normalizeQueue(cloneSamples());
-      store.setItem(QUEUE_STORAGE_KEY, JSON.stringify(seeded));
-      return seeded;
+    const raw = localStorage.getItem(QUEUE_STORAGE_KEY);
+    if (!raw) {
+      const initial = [...sampleQueue];
+      saveQueue(initial);
+      return initial;
     }
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) throw new Error('Queue data must be an array');
-    return normalizeQueue(parsed);
+    if (!Array.isArray(parsed)) {
+      const initial = [...sampleQueue];
+      saveQueue(initial);
+      return initial;
+    }
+    return parsed;
   } catch {
-    const recovered = normalizeQueue(cloneSamples());
-    try { store.setItem(QUEUE_STORAGE_KEY, JSON.stringify(recovered)); } catch { /* storage can be disabled */ }
-    return recovered;
+    const initial = [...sampleQueue];
+    saveQueue(initial);
+    return initial;
   }
 }
 
-function normalizeQueue(queue) {
-  const valid = queue.filter((item) => item && typeof item === 'object' && item.id && item.tokenNumber);
-  let servingSeen = false;
-  return sortQueue(valid).map((item) => {
-    let status = Object.values(QUEUE_STATUSES).includes(item.status) ? item.status : QUEUE_STATUSES.WAITING;
-    if (status === QUEUE_STATUSES.SERVING) {
-      if (servingSeen) status = QUEUE_STATUSES.WAITING;
-      servingSeen = true;
+/**
+ * Save the queue array to LocalStorage.
+ */
+export function saveQueue(queue) {
+  try {
+    localStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify(queue));
+    window.dispatchEvent(new Event('queue-updated'));
+  } catch (error) {
+    console.error('Failed to persist queue to LocalStorage:', error);
+  }
+}
+
+/**
+ * Retrieve the currently active student's token from LocalStorage by matching its ID in the queue.
+ */
+export function loadActiveToken() {
+  try {
+    const activeId = localStorage.getItem(ACTIVE_TOKEN_STORAGE_KEY);
+    if (!activeId) return null;
+    const queue = loadQueue();
+    return queue.find((item) => item.id === activeId) || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Save or clear the active student's token ID in LocalStorage.
+ */
+export function saveActiveToken(tokenId) {
+  try {
+    if (!tokenId) {
+      localStorage.removeItem(ACTIVE_TOKEN_STORAGE_KEY);
+    } else {
+      localStorage.setItem(ACTIVE_TOKEN_STORAGE_KEY, tokenId);
     }
-    return { ...item, status, createdAt: item.createdAt || new Date().toISOString() };
+    window.dispatchEvent(new Event('queue-updated'));
+  } catch (error) {
+    console.error('Failed to save active token ID to LocalStorage:', error);
+  }
+}
+
+/**
+ * Generate the next unique sequential token number (e.g., ST-010) without collisions.
+ */
+export function generateNextTokenNumber(queue = []) {
+  let maxNumber = 0;
+  for (const item of queue) {
+    if (typeof item?.tokenNumber === 'string') {
+      const match = item.tokenNumber.match(/(\d+)$/);
+      if (match) {
+        const num = parseInt(match[1], 10);
+        if (!Number.isNaN(num) && num > maxNumber) {
+          maxNumber = num;
+        }
+      }
+    }
+  }
+  const nextNumber = maxNumber + 1;
+  return `ST-${String(nextNumber).padStart(3, '0')}`;
+}
+
+/**
+ * Sort queue items in First-Come, First-Served (FCFS) order by createdAt, then tokenNumber.
+ */
+export function sortQueueFCFS(queue = []) {
+  return [...queue].sort((a, b) => {
+    const timeA = new Date(a.createdAt || 0).getTime();
+    const timeB = new Date(b.createdAt || 0).getTime();
+    if (timeA !== timeB) {
+      return timeA - timeB;
+    }
+    return String(a.tokenNumber || '').localeCompare(String(b.tokenNumber || ''));
   });
 }
 
-export function saveQueue(queue) {
-  const normalized = normalizeQueue(queue);
-  const store = storage();
-  if (store) store.setItem(QUEUE_STORAGE_KEY, JSON.stringify(normalized));
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent(QUEUE_UPDATED_EVENT, { detail: normalized }));
+/**
+ * Compute 1-based queue position for a waiting token (0 if serving, null if completed/not found).
+ */
+export function getQueuePosition(token, queue = []) {
+  if (!token) return null;
+  if (token.status === QUEUE_STATUSES.SERVING) return 0;
+  if (token.status === QUEUE_STATUSES.COMPLETED) return null;
+
+  const waiting = sortQueueFCFS(
+    queue.filter((item) => item.status === QUEUE_STATUSES.WAITING)
+  );
+  const idx = waiting.findIndex((item) => item.id === token.id);
+  return idx === -1 ? null : idx + 1;
+}
+
+/**
+ * Load configured average service duration (in minutes) from LocalStorage.
+ */
+export function loadAvgServiceMinutes() {
+  try {
+    const raw = localStorage.getItem(AVG_SERVICE_MINUTES_KEY);
+    if (!raw) return DEFAULT_AVG_SERVICE_MINUTES;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed < 1 || parsed > 120) {
+      return DEFAULT_AVG_SERVICE_MINUTES;
+    }
+    return Math.round(parsed);
+  } catch {
+    return DEFAULT_AVG_SERVICE_MINUTES;
   }
-  return normalized;
 }
 
-export function loadActiveToken() {
-  const store = storage();
-  if (!store) return null;
-  const tokenId = store.getItem(ACTIVE_TOKEN_STORAGE_KEY);
-  const token = tokenId ? loadQueue().find((item) => item.id === tokenId) || null : null;
-  if (tokenId && !token) store.removeItem(ACTIVE_TOKEN_STORAGE_KEY);
-  return token;
+/**
+ * Save configured average service duration (in minutes) to LocalStorage.
+ */
+export function saveAvgServiceMinutes(minutes) {
+  const num = Number(minutes);
+  const clamped = Number.isFinite(num)
+    ? Math.min(120, Math.max(1, Math.round(num)))
+    : DEFAULT_AVG_SERVICE_MINUTES;
+  try {
+    localStorage.setItem(AVG_SERVICE_MINUTES_KEY, String(clamped));
+    window.dispatchEvent(new Event('queue-updated'));
+  } catch (error) {
+    console.error('Failed to save average service duration:', error);
+  }
+  return clamped;
 }
 
-export function saveActiveToken(tokenId) {
-  const store = storage();
-  if (!store) return;
-  if (tokenId) store.setItem(ACTIVE_TOKEN_STORAGE_KEY, tokenId);
-  else store.removeItem(ACTIVE_TOKEN_STORAGE_KEY);
+/**
+ * Estimate waiting time in minutes from number of people ahead and average service duration.
+ */
+export function estimateWaitMinutes(peopleAhead = 0, avgMinutes = loadAvgServiceMinutes()) {
+  if (!Number.isFinite(peopleAhead) || peopleAhead <= 0) return 0;
+  return peopleAhead * avgMinutes;
 }
 
-export function generateNextTokenNumber(queue = []) {
-  const used = queue.map((item) => Number(String(item.tokenNumber || '').match(/\d+/)?.[0])).filter(Number.isFinite);
-  const next = Math.max(0, ...used) + 1;
-  return `ST-${String(next).padStart(3, '0')}`;
+/**
+ * Format waiting time minutes into a human-readable string.
+ */
+export function formatWaitTime(minutes) {
+  if (!Number.isFinite(minutes) || minutes <= 0) return '0 mins';
+  if (minutes < 60) {
+    return `~${minutes} ${minutes === 1 ? 'min' : 'mins'}`;
+  }
+  const hrs = Math.floor(minutes / 60);
+  const rem = minutes % 60;
+  return rem === 0 ? `~${hrs} hr` : `~${hrs} hr ${rem} mins`;
 }
 
+/**
+ * Reset queue data back to initial sample entries and clear active student token.
+ */
 export function resetQueueStorage() {
-  const queue = saveQueue(cloneSamples());
+  const fresh = [...sampleQueue];
+  saveQueue(fresh);
   saveActiveToken(null);
-  return queue;
+  return fresh;
 }
-
-export function updateTokenStatus(queue, tokenId, status) {
-  let next = queue.map((item) => ({ ...item }));
-  if (status === QUEUE_STATUSES.SERVING) {
-    next = next.map((item) => item.status === QUEUE_STATUSES.SERVING
-      ? { ...item, status: QUEUE_STATUSES.WAITING, startedAt: undefined }
-      : item);
-  }
-  return next.map((item) => item.id === tokenId
-    ? { ...item, status, ...(status === QUEUE_STATUSES.SERVING ? { startedAt: item.startedAt || new Date().toISOString() } : {}), ...(status === QUEUE_STATUSES.COMPLETED ? { completedAt: new Date().toISOString() } : {}) }
-    : item);
-}
-
-export function callNextToken(queue) {
-  const current = queue.find((item) => item.status === QUEUE_STATUSES.SERVING);
-  let next = current ? updateTokenStatus(queue, current.id, QUEUE_STATUSES.COMPLETED) : queue;
-  const waiting = sortQueue(next).find((item) => item.status === QUEUE_STATUSES.WAITING);
-  return waiting ? updateTokenStatus(next, waiting.id, QUEUE_STATUSES.SERVING) : next;
-}
-
-const DEFAULT_MINUTES = { Photocopy: 4, Printing: 6, Binding: 12, 'Stationery Purchase': 5, Other: 7 };
-export function estimateWaitMinutes(queue, token) {
-  if (!token || token.status === QUEUE_STATUSES.SERVING) return 0;
-  const ahead = sortQueue(queue).filter((item) => item.status === QUEUE_STATUSES.WAITING && sortQueue(queue).indexOf(item) < sortQueue(queue).indexOf(token));
-  const completed = queue.filter((item) => item.completedAt && item.startedAt && item.serviceType);
-  const estimateFor = (service) => {
-    const durations = completed.filter((item) => item.serviceType === service).map((item) => (Date.parse(item.completedAt) - Date.parse(item.startedAt)) / 60000).filter((n) => n > 0 && n < 180);
-    return durations.length ? durations.reduce((sum, n) => sum + n, 0) / durations.length : DEFAULT_MINUTES[service] || DEFAULT_MINUTES.Other;
-  };
-  return Math.ceil(ahead.reduce((sum, item) => sum + estimateFor(item.serviceType), estimateFor(token.serviceType)));
-}
-
-export const maskName = (name = '') => name;
-export const maskStudentId = (id = '') => id;

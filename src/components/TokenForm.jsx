@@ -1,9 +1,7 @@
 import { useState } from 'react';
 import { SERVICE_CATEGORIES, YEAR_OPTIONS } from '../data/sampleQueue';
 
-// Accessible token request form with field-level validation.
 export default function TokenForm({ onSubmitToken }) {
-  const [errors, setErrors] = useState({});
   const [formData, setFormData] = useState({
     studentName: '',
     studentId: '',
@@ -11,28 +9,70 @@ export default function TokenForm({ onSubmitToken }) {
     yearOfStudy: YEAR_OPTIONS[0],
     serviceType: SERVICE_CATEGORIES[0],
     description: '',
-    priorityRequested: false,
   });
+
+  const [errors, setErrors] = useState({});
+
+  const validate = (data) => {
+    const nextErrors = {};
+    if (!data.studentName.trim() || data.studentName.trim().length < 2) {
+      nextErrors.studentName = 'Please enter your full name (at least 2 characters).';
+    }
+    if (!data.studentId.trim() || !/^[a-zA-Z0-9_-]{3,20}$/.test(data.studentId.trim())) {
+      nextErrors.studentId = 'Please enter a valid Student ID (3–20 letters/numbers).';
+    }
+    if (!data.department.trim() || data.department.trim().length < 2) {
+      nextErrors.department = 'Please enter your academic department.';
+    }
+    if (!data.yearOfStudy) {
+      nextErrors.yearOfStudy = 'Please select your year of study.';
+    }
+    if (!data.serviceType) {
+      nextErrors.serviceType = 'Please select a service category.';
+    }
+    return nextErrors;
+  };
 
   const handleChange = (event) => {
     const { name, value } = event.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
-    setErrors((prev) => ({ ...prev, [name]: '' }));
+    if (errors[name]) {
+      setErrors((prev) => {
+        const updated = { ...prev };
+        delete updated[name];
+        return updated;
+      });
+    }
   };
 
   const handleSubmit = (event) => {
     event.preventDefault();
-    const required = ['studentName', 'studentId', 'department', 'yearOfStudy', 'serviceType'];
-    const nextErrors = Object.fromEntries(required.map((key) => [key, String(formData[key] || '').trim() ? '' : 'This field is required.']));
-    setErrors(nextErrors);
-    if (Object.values(nextErrors).some(Boolean)) return;
-    onSubmitToken?.({ ...formData, studentName: formData.studentName.trim(), studentId: formData.studentId.trim(), department: formData.department.trim(), description: formData.description.trim() });
+    const validationErrors = validate(formData);
+    if (Object.keys(validationErrors).length > 0) {
+      setErrors(validationErrors);
+      return;
+    }
+
+    const cleanedData = {
+      studentName: formData.studentName.trim(),
+      studentId: formData.studentId.trim().toUpperCase(),
+      department: formData.department.trim(),
+      yearOfStudy: formData.yearOfStudy,
+      serviceType: formData.serviceType,
+      description: formData.description.trim(),
+    };
+
+    if (onSubmitToken) {
+      onSubmitToken(cleanedData);
+    }
   };
 
   return (
-    <form className="token-form" onSubmit={handleSubmit}>
+    <form className="token-form" onSubmit={handleSubmit} noValidate>
       <div className="form-group">
-        <label htmlFor="studentName">Student Name</label>
+        <label htmlFor="studentName">
+          Student Name <span className="required">*</span>
+        </label>
         <input
           id="studentName"
           name="studentName"
@@ -40,15 +80,15 @@ export default function TokenForm({ onSubmitToken }) {
           value={formData.studentName}
           onChange={handleChange}
           placeholder="Enter full name"
-          required aria-invalid={Boolean(errors.studentName)} aria-describedby="studentName-error"
+          aria-invalid={Boolean(errors.studentName)}
         />
-        {errors.studentName && <span className="field-error" id="studentName-error">{errors.studentName}</span>}
+        {errors.studentName && <p className="error-text">{errors.studentName}</p>}
       </div>
 
-      <div className="form-group checkbox-group"><label htmlFor="priorityRequested"><input id="priorityRequested" name="priorityRequested" type="checkbox" checked={formData.priorityRequested} onChange={(event) => setFormData((prev) => ({ ...prev, priorityRequested: event.target.checked }))} /> Request priority review (staff approval required)</label></div>
-
       <div className="form-group">
-        <label htmlFor="studentId">Student ID</label>
+        <label htmlFor="studentId">
+          Student ID <span className="required">*</span>
+        </label>
         <input
           id="studentId"
           name="studentId"
@@ -56,13 +96,15 @@ export default function TokenForm({ onSubmitToken }) {
           value={formData.studentId}
           onChange={handleChange}
           placeholder="e.g. CS2023014"
-          required aria-invalid={Boolean(errors.studentId)} aria-describedby="studentId-error"
+          aria-invalid={Boolean(errors.studentId)}
         />
-        {errors.studentId && <span className="field-error" id="studentId-error">{errors.studentId}</span>}
+        {errors.studentId && <p className="error-text">{errors.studentId}</p>}
       </div>
 
       <div className="form-group">
-        <label htmlFor="department">Department</label>
+        <label htmlFor="department">
+          Department <span className="required">*</span>
+        </label>
         <input
           id="department"
           name="department"
@@ -70,19 +112,20 @@ export default function TokenForm({ onSubmitToken }) {
           value={formData.department}
           onChange={handleChange}
           placeholder="e.g. Computer Science"
-          required aria-invalid={Boolean(errors.department)} aria-describedby="department-error"
+          aria-invalid={Boolean(errors.department)}
         />
-        {errors.department && <span className="field-error" id="department-error">{errors.department}</span>}
+        {errors.department && <p className="error-text">{errors.department}</p>}
       </div>
 
       <div className="form-group">
-        <label htmlFor="yearOfStudy">Year of Study</label>
+        <label htmlFor="yearOfStudy">
+          Year of Study <span className="required">*</span>
+        </label>
         <select
           id="yearOfStudy"
           name="yearOfStudy"
           value={formData.yearOfStudy}
           onChange={handleChange}
-          required aria-invalid={Boolean(errors.yearOfStudy)}
         >
           {YEAR_OPTIONS.map((year) => (
             <option key={year} value={year}>
@@ -90,17 +133,18 @@ export default function TokenForm({ onSubmitToken }) {
             </option>
           ))}
         </select>
-        {errors.yearOfStudy && <span className="field-error">{errors.yearOfStudy}</span>}
+        {errors.yearOfStudy && <p className="error-text">{errors.yearOfStudy}</p>}
       </div>
 
       <div className="form-group">
-        <label htmlFor="serviceType">Service Required</label>
+        <label htmlFor="serviceType">
+          Service Required <span className="required">*</span>
+        </label>
         <select
           id="serviceType"
           name="serviceType"
           value={formData.serviceType}
           onChange={handleChange}
-          required aria-invalid={Boolean(errors.serviceType)}
         >
           {SERVICE_CATEGORIES.map((category) => (
             <option key={category} value={category}>
@@ -108,7 +152,7 @@ export default function TokenForm({ onSubmitToken }) {
             </option>
           ))}
         </select>
-        {errors.serviceType && <span className="field-error">{errors.serviceType}</span>}
+        {errors.serviceType && <p className="error-text">{errors.serviceType}</p>}
       </div>
 
       <div className="form-group">
@@ -123,7 +167,9 @@ export default function TokenForm({ onSubmitToken }) {
         />
       </div>
 
-      <button type="submit">Request Token</button>
+      <button type="submit" className="btn-primary">
+        Request Token
+      </button>
     </form>
   );
 }

@@ -1,4 +1,4 @@
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import NowServingBanner from './components/NowServingBanner';
 import Dashboard from './pages/Dashboard';
@@ -7,7 +7,6 @@ import MyToken from './pages/MyToken';
 import QueueStatus from './pages/QueueStatus';
 import AdminDashboard from './pages/AdminDashboard';
 import About from './pages/About';
-import Display from './pages/Display';
 
 export default function App() {
   return (
@@ -22,8 +21,7 @@ export default function App() {
           <Route path="/queue" element={<QueueStatus />} />
           <Route path="/admin" element={<AdminDashboard />} />
           <Route path="/about" element={<About />} />
-          <Route path="/display" element={<Display />} />
-          <Route path="*" element={<div className="empty-state"><h1>Page not found</h1><a href="/">Return to dashboard</a></div>} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
     </BrowserRouter>
